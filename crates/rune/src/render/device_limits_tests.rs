@@ -47,6 +47,20 @@ fn required_device_limits_caps_max_non_sampler_bindings_at_16384() {
 }
 
 #[test]
+fn required_device_limits_never_exceeds_compute_less_gles_adapter() {
+    let mut adapter = wgpu::Limits::downlevel_defaults();
+    adapter.max_compute_workgroups_per_dimension = 0;
+    adapter.max_compute_workgroup_storage_size = 0;
+    adapter.max_compute_invocations_per_workgroup = 0;
+
+    let requested = Gpu::required_device_limits(&adapter, 0);
+    assert_eq!(requested.max_compute_workgroups_per_dimension, 0);
+    assert_eq!(requested.max_compute_workgroup_storage_size, 0);
+    assert_eq!(requested.max_compute_invocations_per_workgroup, 0);
+    assert!(requested.check_limits(&adapter), "Rune must not request limits above a compute-less GLES adapter");
+}
+
+#[test]
 fn headless_device_requests_16384_max_non_sampler_bindings() {
     let Some(gpu) = Gpu::test_headless() else { return };
     let adapter_cap = gpu.adapter.limits().max_non_sampler_bindings;

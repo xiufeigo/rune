@@ -41,6 +41,15 @@ pub(crate) const fn default_wgpu_backends_for(windows: bool) -> wgpu::Backends {
     if windows { wgpu::Backends::DX12 } else { wgpu::Backends::all() }
 }
 
+/// Android surface backends in fallback order. An `ANativeWindow` can be connected to only one
+/// graphics API at a time, so the surface path creates a separate instance for each backend
+/// instead of letting one `Backends::all()` instance create Vulkan and EGL surfaces together.
+#[cfg(any(target_os = "android", test))]
+#[doc(hidden)]
+pub const fn android_surface_backends() -> [wgpu::Backends; 2] {
+    [wgpu::Backends::VULKAN, wgpu::Backends::GL]
+}
+
 /// Makes GPUs from now on with `backend`, process-wide. Returns `true` when the active backend
 /// changed, so a caller with a prewarm running on the old backend can start it over.
 #[cfg_attr(not(target_vendor = "apple"), allow(unused_variables))]
@@ -302,7 +311,15 @@ fn defaulted(env: Option<&str>, chosen: Option<GpuBackend>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{DEFAULT, GpuBackend, default_wgpu_backends, default_wgpu_backends_for, defaulted, gate, reason_for, resolve};
+    use super::{DEFAULT, GpuBackend, android_surface_backends, default_wgpu_backends, default_wgpu_backends_for, defaulted, gate, reason_for, resolve};
+
+    #[test]
+    fn android_surface_backends_try_vulkan_before_gles_without_mixing_them() {
+        let backends = android_surface_backends();
+        assert_eq!(backends, [wgpu::Backends::VULKAN, wgpu::Backends::GL]);
+        assert!(!backends[0].contains(wgpu::Backends::GL));
+        assert!(!backends[1].contains(wgpu::Backends::VULKAN));
+    }
 
     #[test]
     fn default_wgpu_backends_restricts_windows_to_dx12() {

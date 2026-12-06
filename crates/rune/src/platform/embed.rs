@@ -77,17 +77,27 @@ pub(crate) unsafe fn android_gpu_and_surface(
         let surface = unsafe { create_android_surface(&gpu.instance, native_window) }?;
         return Ok((Arc::clone(gpu), surface));
     }
-    let instance = Gpu::instance();
-    // SAFETY: caller guarantees `native_window` is a valid `ANativeWindow*`.
-    let surface = unsafe { create_android_surface(&instance, native_window) }?;
-    let gpu = Arc::new(Gpu::try_with_surface(
-        instance,
-        &surface,
-        wgpu::Features::empty(),
-        transparent,
-    )?);
-    *slot = Some(Arc::clone(&gpu));
-    Ok((gpu, surface))
+    let mut errors = Vec::new();
+    for backends in crate::gpu::backend::android_surface_backends() {
+        let instance = Gpu::wgpu_instance_with_backends(backends);
+        // SAFETY: caller guarantees `native_window` is a valid `ANativeWindow*`.
+        let surface = match unsafe { create_android_surface(&instance, native_window) } {
+            Ok(surface) => surface,
+            Err(error) => {
+                errors.push(format!("{backends:?} surface: {error}"));
+                continue;
+            }
+        };
+        match Gpu::try_with_surface(instance, &surface, wgpu::Features::empty(), transparent) {
+            Ok(gpu) => {
+                let gpu = Arc::new(gpu);
+                *slot = Some(Arc::clone(&gpu));
+                return Ok((gpu, surface));
+            }
+            Err(error) => errors.push(format!("{backends:?} device: {error}")),
+        }
+    }
+    Err(format!("no Android GPU backend could create a surface and device: {}", errors.join("; ")))
 }
 
 /// Warms the shared Metal device and compiles the default `Bgra8Unorm` uber pipeline on a

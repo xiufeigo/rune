@@ -252,6 +252,9 @@ impl Gpu {
     /// the adapter falls short on inter-stage variables, color attachments, workgroup storage, or
     /// 16 KiB Android GLES UBOs), taking adapter resolution, alignment, and buffer sizes, and
     /// capping `max_non_sampler_bindings` at `MAX_VIEWS` (16,384) to limit D3D12 heap commit.
+    /// Every requested field is then clamped to the adapter: GLES adapters without compute report
+    /// zero for compute limits, and requesting the desktop defaults would reject the device.
+    /// Rune's uber-quad path is fragment-only, so lower compute limits do not reduce rendering.
     #[cfg(not(target_arch = "wasm32"))]
     fn required_device_limits_baseline(adapter_limits: &wgpu::Limits, max_immediate_size: u32) -> wgpu::Limits {
         let defaults = wgpu::Limits::default();
@@ -272,6 +275,7 @@ impl Gpu {
             max_storage_buffer_binding_size: adapter_limits.max_storage_buffer_binding_size,
             ..base.using_resolution(adapter_limits.clone()).using_alignment(adapter_limits.clone())
         }
+        .or_worse_values_from(adapter_limits)
     }
 
     #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -502,6 +506,14 @@ impl Gpu {
             Self::direct_vulkan_bypassed() || crate::gpu::power::preferred().is_some(),
         );
         instance
+    }
+
+    /// A cached wgpu instance restricted to `backends`, for platform surfaces that must not
+    /// connect their native window to more than one graphics API.
+    #[cfg(target_os = "android")]
+    pub(crate) fn wgpu_instance_with_backends(backends: wgpu::Backends) -> wgpu::Instance {
+        let _serial = GPU_INIT.lock().unwrap_or_else(|e| e.into_inner());
+        Self::wgpu_instance_on(backends, false)
     }
 
     /// An unlimited wgpu instance with every installed Vulkan driver loaded (used when a Linux

@@ -1,0 +1,1 @@
+- Fix Android device creation on compute-less GLES adapters by clamping requested limits to adapter capabilities, and avoid concurrent Vulkan/EGL surface creation on one `ANativeWindow`.

@@ -46,7 +46,11 @@ fn required_device_limits_falls_back_to_downlevel_for_16k_uniform_buffer_adapter
         "an adapter whose only shortfall is a 16 KiB UBO limit (Android GLES) must request downlevel limits",
     );
 
-    let full = wgpu::Limits::default();
+    let mut full = wgpu::Limits::default();
+    #[allow(clippy::field_reassign_with_default, reason = "wgpu::Limits is non_exhaustive: it can't be a literal")]
+    {
+        full.max_immediate_size = 128;
+    }
     let desktop = Gpu::required_device_limits(&full, 128);
     assert_eq!(desktop.max_uniform_buffer_binding_size, wgpu::Limits::default().max_uniform_buffer_binding_size);
     assert_eq!(desktop.max_immediate_size, 128);
