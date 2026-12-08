@@ -341,6 +341,71 @@ pub(crate) mod word {
 /// Strictly above `f16::MAX` (`65504.0`) so any normal smoothstep width passes through untouched.
 pub(crate) const STOP_FADE_BIAS: f32 = 131_072.0;
 
+/// IEEE-754 binary32 to binary16 conversion with round-to-nearest-even.
+///
+/// Android x86_64 emulators can advertise F16C in CPUID while the instruction still traps, so
+/// this path avoids `half`'s runtime-dispatched F16C conversion. Other platforms keep `half`'s
+/// optimized implementation.
+#[cfg(any(all(target_os = "android", target_arch = "x86_64"), test))]
+fn f32_to_f16_bits(value: f32) -> u16 {
+    let bits = value.to_bits();
+    let sign = ((bits >> 16) & 0x8000) as u16;
+    let exponent = ((bits >> 23) & 0xff) as i32;
+    let mantissa = bits & 0x007f_ffff;
+
+    if exponent == 0xff {
+        if mantissa == 0 {
+            return sign | 0x7c00;
+        }
+        let payload = ((mantissa >> 13) as u16) | 0x0200;
+        return sign | 0x7c00 | payload;
+    }
+
+    let mut half_exponent = exponent - 127 + 15;
+    if half_exponent >= 31 {
+        return sign | 0x7c00;
+    }
+    if half_exponent <= 0 {
+        if half_exponent < -10 {
+            return sign;
+        }
+        let significand = mantissa | 0x0080_0000;
+        let shift = 14 - half_exponent;
+        let mut subnormal = significand >> shift;
+        let remainder = significand & ((1 << shift) - 1);
+        let halfway = 1 << (shift - 1);
+        if remainder > halfway || (remainder == halfway && (subnormal & 1) != 0) {
+            subnormal += 1;
+        }
+        return sign | subnormal as u16;
+    }
+
+    let mut half_mantissa = mantissa >> 13;
+    let remainder = mantissa & 0x1fff;
+    if remainder > 0x1000 || (remainder == 0x1000 && (half_mantissa & 1) != 0) {
+        half_mantissa += 1;
+        if half_mantissa == 0x0400 {
+            half_mantissa = 0;
+            half_exponent += 1;
+            if half_exponent >= 31 {
+                return sign | 0x7c00;
+            }
+        }
+    }
+    sign | ((half_exponent as u16) << 10) | half_mantissa as u16
+}
+
+fn fade_width_bits(value: f32) -> u16 {
+    #[cfg(all(target_os = "android", target_arch = "x86_64"))]
+    {
+        f32_to_f16_bits(value)
+    }
+    #[cfg(not(all(target_os = "android", target_arch = "x86_64")))]
+    {
+        half::f16::from_f32(value).to_bits()
+    }
+}
+
 pub fn pack_fade(width: [f32; 4], origin: [f32; 4], clip: [f32; 4]) -> [u32; 4] {
     // A negative width is a linear ramp (`El::clip_fade_linear`); `width > STOP_FADE_BIAS` tags
     // an edge using explicit piecewise-linear stops (`ScrollFade::stops`, bit 7 of its offset byte).
@@ -349,7 +414,7 @@ pub fn pack_fade(width: [f32; 4], origin: [f32; 4], clip: [f32; 4]) -> [u32; 4] 
     for edge in 0..4 {
         let is_stops = width[edge] > STOP_FADE_BIAS;
         let raw_w = if is_stops { width[edge] - STOP_FADE_BIAS } else { width[edge] };
-        halves[edge] = half::f16::from_f32(raw_w.clamp(-65504.0, 65504.0)).to_bits() as u32;
+        halves[edge] = fade_width_bits(raw_w.clamp(-65504.0, 65504.0)) as u32;
         let distance = if edge < 2 { clip[edge] - origin[edge] } else { origin[edge] - clip[edge] };
         let w = raw_w.abs();
         let offset = if w > 0.0 { (distance / w).clamp(0.0, 1.0) } else { 0.0 };
@@ -561,3 +626,7 @@ pub(crate) fn end_layer(instances: &mut Vec<Instance>, surfaces: &mut [crate::na
         if let Some(&mark) = marks.get(start) { marks.push(mark); }
     }
 }
+
+#[cfg(test)]
+#[path = "instance_tests.rs"]
+mod tests;
