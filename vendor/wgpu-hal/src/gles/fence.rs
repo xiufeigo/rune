@@ -27,6 +27,13 @@ pub struct Fence {
     fence_behavior: wgt::GlFenceBehavior,
 }
 
+/// Android emulators can deadlock in `glFenceSync` while reading the qemu pipe. This
+/// wgpu-types version has no `Emulated` fence mode, so use its non-blocking `AutoFinish` mode:
+/// `Queue::submit` still calls `gl.flush`, but no fence status is read back on the main thread.
+fn fence_behavior_for(android: bool, requested: wgt::GlFenceBehavior) -> wgt::GlFenceBehavior {
+    if android { wgt::GlFenceBehavior::AutoFinish } else { requested }
+}
+
 impl crate::DynFence for Fence {}
 
 #[cfg(send_sync)]
@@ -39,7 +46,7 @@ impl Fence {
         Self {
             last_completed: AtomicFenceValue::new(0),
             pending: RwLock::new(Vec::new()),
-            fence_behavior: options.fence_behavior,
+            fence_behavior: fence_behavior_for(cfg!(target_os = "android"), options.fence_behavior),
         }
     }
 
@@ -194,5 +201,23 @@ impl Fence {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fence_behavior_for;
+    use wgt::GlFenceBehavior;
+
+    #[test]
+    fn android_uses_non_blocking_fences() {
+        assert_eq!(fence_behavior_for(true, GlFenceBehavior::Normal), GlFenceBehavior::AutoFinish);
+        assert_eq!(fence_behavior_for(true, GlFenceBehavior::AutoFinish), GlFenceBehavior::AutoFinish);
+    }
+
+    #[test]
+    fn other_platforms_keep_the_requested_fence_behavior() {
+        assert_eq!(fence_behavior_for(false, GlFenceBehavior::Normal), GlFenceBehavior::Normal);
+        assert_eq!(fence_behavior_for(false, GlFenceBehavior::AutoFinish), GlFenceBehavior::AutoFinish);
     }
 }

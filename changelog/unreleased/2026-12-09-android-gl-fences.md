@@ -1,0 +1,1 @@
+- Use non-blocking GL fences on Android to avoid emulator qemu-pipe deadlocks in `glFenceSync`.
