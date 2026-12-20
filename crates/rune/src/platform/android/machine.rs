@@ -45,6 +45,11 @@ pub(crate) struct State {
     pub(crate) started: bool,
     pub(crate) resumed: bool,
     pub(crate) pending_wake: bool,
+    /// Frames still forced through the full draw+present pipeline after a surface
+    /// (re)attach: the first presents race window visibility and can be dropped by
+    /// SurfaceFlinger unseen, so a handful of frames keep flowing (vsync-paced) to
+    /// cover the race without monopolizing the UI thread on slow devices.
+    pub(crate) settle_frames: u8,
     pub(crate) dark: bool,
     /// Hardware system bars and display cutout insets `[top, right, bottom, left]` in logical dp.
     /// Never includes transient software keyboard height.
@@ -97,6 +102,7 @@ impl Default for State {
             started: false,
             resumed: false,
             pending_wake: false,
+            settle_frames: 0,
             dark: true,
             safe_area: [0.0; 4],
             keyboard_inset: 0.0,
@@ -482,6 +488,7 @@ pub(crate) fn step(state: &mut State, event: Event) -> Effects<Effect> {
                 presented: false,
                 first_frame_misses: 0,
             };
+            state.settle_frames = 5;
             effects.push(Effect::AttachSurface { viewport, scale });
             effects.push(Effect::SetDark(state.dark));
             effects.push(Effect::SetSafeArea(state.safe_area));
@@ -578,6 +585,9 @@ pub(crate) fn step(state: &mut State, event: Event) -> Effects<Effect> {
                 *presented = true;
                 *first_frame_misses = 0;
             }
+            if drew && state.settle_frames > 0 {
+                state.settle_frames -= 1;
+            }
             if !state.can_draw() {
                 if animating || (!drew && state.needs_first_frame()) { state.pending_wake = true; }
                 return effects;
@@ -601,7 +611,7 @@ pub(crate) fn step(state: &mut State, event: Event) -> Effects<Effect> {
                 if let Some(secs) = first_paint::next_first_frame_retry(first_frame_misses) {
                     effects.push(Effect::ScheduleWakeAfter(secs));
                 }
-            } else if animating || state.pending_wake {
+            } else if animating || state.pending_wake || state.settle_frames > 0 {
                 request_frame(state, &mut effects);
             } else if let Some(secs) = wake_after_secs
                 && secs.is_finite()
