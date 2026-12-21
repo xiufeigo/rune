@@ -201,6 +201,31 @@ impl Host {
         self.surface = None;
     }
 
+    /// When the attached GPU adapter is a software rasterizer (SwiftShader, lavapipe, WARP-class)
+    /// and CPU fallback is permitted (`VulkanThenCpu`, no pinned `WGPU_ADAPTER_NAME`), returns the
+    /// defer reason so the caller routes through the standard CPU fallback instead of rendering on
+    /// the software adapter. Hardware GPUs and user-pinned adapters are unaffected.
+    fn software_gpu_defer_reason(&self) -> Option<String> {
+        if !self.stack.render_fallback.cpu_allowed() {
+            return None;
+        }
+        if matches!(
+            crate::gpu::pick::env_policy(),
+            crate::gpu::fallback::Policy::Pinned
+        ) {
+            return None;
+        }
+        let surface = self.surface.as_ref()?;
+        let info = surface.gpu().adapter.get_info();
+        if !rune_gpu::pick::is_software_info(&info) {
+            return None;
+        }
+        Some(format!(
+            "software GPU adapter '{}' (device type {:?}) deferred to CpuPainter",
+            info.name, info.device_type
+        ))
+    }
+
     fn try_fallback_to_cpu(
         &mut self,
         gpu_error: String,
@@ -305,6 +330,9 @@ impl Host {
                     Ok(applied) => {
                         if gpu_replaced {
                             self.stack.drop_renderers();
+                        }
+                        if let Some(reason) = self.software_gpu_defer_reason() {
+                            return self.try_fallback_to_cpu(reason, viewport, scale, None);
                         }
                         Some(applied)
                     }
