@@ -401,6 +401,10 @@ pub(crate) struct AndroidSurface {
     gpu_generation: u64,
     has_presented: bool,
     surface_presented: bool,
+    /// Frames still forced to draw+present after (re)attaching a surface: the first presents
+    /// race window visibility and can be dropped by SurfaceFlinger unseen, so unchanged-frame
+    /// skipping stays off until a few frames have actually flowed.
+    pub(crate) settle_frames: u8,
     presented: Option<crate::window::Presented>,
     active_page_slot: Option<usize>,
     last_frame_skipped_unchanged: bool,
@@ -458,6 +462,7 @@ impl AndroidSurface {
             gpu_generation: 1,
             has_presented: false,
             surface_presented: false,
+            settle_frames: 0,
             presented: None,
             active_page_slot: None,
             last_frame_skipped_unchanged: false,
@@ -573,6 +578,13 @@ impl AndroidSurface {
     /// # Safety
     /// `native_window` must be a valid `ANativeWindow *` outliving the attached surface until
     /// the next [`Self::detach_surface`] or drop.
+    /// Whether post-attach settling still forces frames to draw: until a few frames have
+    /// presented and the visibility-race window has elapsed.
+    #[inline]
+    pub(crate) fn settling(&self) -> bool {
+        self.settle_frames > 0
+    }
+
     pub(crate) unsafe fn attach_native_window(
         &mut self,
         native_window: *mut c_void,
@@ -621,6 +633,7 @@ impl AndroidSurface {
         self.effective_transparent = effective_transparent;
         self.generation = self.generation.wrapping_add(1).max(1);
         self.surface_presented = false;
+        self.settle_frames = 5;
         self.invalidate_presented();
         self.last_armed_gpu_seq = None;
         self.completed_gpu_len = 0;
