@@ -366,7 +366,7 @@ impl FrameHost for PageDraw<'_> {
         if self.surface.surface_health != EmbedSurfaceHealth::GaveUp {
             let compositor_active = self.compositor_active();
             let can_skip = can_skip_unchanged_before_acquire(self.surface.surface_presented, compositor_active, self.surface.gpu.is_lost());
-            if can_skip && !self.needs_reblend() { return Gate::QuietTimer; }
+            if can_skip && !self.surface.settling() && !self.needs_reblend() { return Gate::QuietTimer; }
             if self.surface.surface_presented { return Gate::PreStepped(self.step_runtime()); }
         }
         Gate::Draw
@@ -379,7 +379,7 @@ impl FrameHost for PageDraw<'_> {
 
     #[inline]
     fn is_unchanged(&mut self, info: &StepInfo) -> bool {
-        if self.needs_reblend() {
+        if self.needs_reblend() || self.surface.settling() {
             return false;
         }
         let shader_statuses_changed = host_step::flush_element_shader_statuses(

@@ -184,6 +184,7 @@ impl AndroidSurface {
         if !self.gpu.is_lost() {
             self.has_presented = true;
             self.surface_presented = true;
+            self.settle_frames = self.settle_frames.saturating_sub(1);
             renderer.warm_effects(&self.gpu.device);
             crate::render::flush_pipeline_cache_async(&self.gpu.device);
         }
