@@ -588,6 +588,9 @@ impl TypedPage {
         target: ChoreographerTarget,
         refresh_hz: Option<f64>,
     ) -> Result<EmbedFrame, String> {
+        if let Ok(t) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+            println!("DIAG drawinner-enter {}", t.as_millis());
+        }
         self.ensure_runtime_inner(env, wake);
         let Some(srgb_blend) = self.state.core().map(crate::runtime::RuntimeCore::srgb_blend) else {
             return Ok(EmbedFrame::default());
@@ -658,6 +661,9 @@ impl TypedPage {
                     renderer, damage, clock, page, target, refresh_hz, sink, frame_reports,
                     observability, gpu_telemetry, touch_latency,
                 );
+                if let Ok(t) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+                    println!("DIAG draw-exit {}", t.as_millis());
+                }
             }
         });
         if let Some(core) = self.state.core_mut() {
@@ -700,6 +706,9 @@ impl TypedPage {
         self.state.with_draw_target(&mut |page| {
             if let Some(sink) = capture_sink.take() {
                 outcome = surface.draw_page(clock, page, transparent, target, refresh_hz, sink, frame_reports, observability, touch_latency);
+                if let Ok(t) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+                    println!("DIAG draw-exit {}", t.as_millis());
+                }
             }
         });
         if let Some(core) = self.state.core_mut() {

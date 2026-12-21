@@ -70,6 +70,9 @@ impl AndroidSurface {
         gpu_telemetry: &mut Option<Box<AndroidGpuTelemetry>>,
         touch_latency: &mut Option<Box<crate::frame::stage::TouchLatencyTracker>>,
     ) -> EmbedFrame {
+        if let Ok(t) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+            println!("DIAG draw-enter {} waitprev_us={}", t.as_millis(), self.last_wait_present_nanos / 1000);
+        }
         self.last_wait_present_nanos = 0;
         self.last_frame_skipped_unchanged = false;
         self.last_armed_gpu_seq = None;
@@ -537,6 +540,7 @@ impl FrameHost for PageDraw<'_> {
     #[inline]
     fn step_runtime(&mut self) -> StepInfo {
         let _runtime = StageGuard::enter(FrameStage::Runtime);
+        let diag_step_t0 = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|t| t.as_millis()).unwrap_or(0);
         self.frame_reports.latch_input();
         latch_touch_latency(self.touch_latency, self.frame_reports);
         let started = crate::time::now();
@@ -557,6 +561,7 @@ impl FrameHost for PageDraw<'_> {
             );
         });
         let (animating, dt, update_ms) = stepped;
+        println!("DIAG step-ms {}", (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|t| t.as_millis()).unwrap_or(0)).saturating_sub(diag_step_t0));
         StepInfo {
             runtime_animating: animating,
             animating,
@@ -627,6 +632,7 @@ impl FrameHost for PageDraw<'_> {
 
     fn render(&mut self, prepared: &mut PreparedPageFrame, info: &StepInfo) -> bool {
         let _encode = StageGuard::enter(FrameStage::Encode);
+        let diag_render_t0 = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|t| t.as_millis()).unwrap_or(0);
         let render_target = self.surface.alpha.as_ref().map_or(&prepared.target, |a| &a.view);
         let comp_animating = if self.page.has_compositor() {
             let args = CompositorArgs {
@@ -682,6 +688,7 @@ impl FrameHost for PageDraw<'_> {
             );
         }
         self.damage.finish(self.renderer);
+        println!("DIAG render-ms {}", (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|t| t.as_millis()).unwrap_or(0)).saturating_sub(diag_render_t0));
         if let Some(alpha) = &self.surface.alpha {
             if prepared.obs_seq.is_some() { self.renderer.note_extra_draw_pass(1, 1); }
             let alpha_ts = self.renderer.active_gpu_post_pass_end_writes();
@@ -699,6 +706,7 @@ impl FrameHost for PageDraw<'_> {
     }
 
     fn submit_and_present(&mut self, prepared: PreparedPageFrame, _info: &StepInfo) -> Instant {
+        let diag_submit_t0 = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|t| t.as_millis()).unwrap_or(0);
         self.armed_present_id = prepared.armed_present_id;
         #[cfg(feature = "native-surface")]
         let (prepared, pre_surface_revs) = {
@@ -728,6 +736,7 @@ impl FrameHost for PageDraw<'_> {
         } else {
             self.surface.invalidate_presented();
         }
+        println!("DIAG submit-ms {} offload={}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|t| t.as_millis()).unwrap_or(0).saturating_sub(diag_submit_t0), offloaded);
         submitted
     }
 

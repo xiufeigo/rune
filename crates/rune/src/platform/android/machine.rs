@@ -440,6 +440,21 @@ fn shutdown_parked(state: &mut State, effects: &mut Effects<Effect>) {
 /// Advances the Android host state machine by one [`Event`], returning the ordered [`Effect`]s
 /// the native bridge should execute.
 pub(crate) fn step(state: &mut State, event: Event) -> Effects<Effect> {
+    {
+        let tag = match &event {
+            Event::Touch(_) => Some("TOUCH"),
+            Event::Scroll(_) => Some("SCROLL"),
+            Event::BackPressed => Some("BACK"),
+            Event::FrameDone { .. } => Some("FRAMEDONE"),
+            Event::Frame => Some("FRAME"),
+            _ => None,
+        };
+        if let Some(tag) = tag {
+            if let Ok(t) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+                println!("DIAG step-in {} {}", tag, t.as_millis());
+            }
+        }
+    }
     let mut effects = Effects::none();
     if state.destroyed {
         return effects;
